@@ -1,0 +1,232 @@
+---
+title: "MATH 5310/4310-Machine Learning Project 03"
+author:
+- Donatus Ailodion
+- Minich, Kyle
+- Dongo, Koukibe
+date: "`r format(Sys.time(), '%B %d, %Y')`"
+output:
+  pdf_document:
+    fig_caption: yes
+    keep_tex: yes
+    latex_engine: pdflatex
+    number_sections: yes
+    toc: yes
+    toc_depth: 4
+  word_document:
+    toc: yes
+    toc_depth: '4'
+header-includes:
+- \usepackage{amsmath}
+- \usepackage{amssymb}
+- \usepackage{amsfonts}
+- \usepackage{subfig}
+- \usepackage{graphicx}
+- \usepackage{amsthm}
+- \usepackage{fancyhdr}
+- \pagestyle{fancy}
+- \fancyhf{}
+- \rhead{MATH 5310/4310-- Machine Learning}
+- \lhead{Project I}
+- \cfoot{\thepage}
+- \usepackage{algorithm}
+- \usepackage[noend]{algpseudocode}
+geometry: margin=1in
+spacing: single
+fontsize: 11pt
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+\section{Introduction}
+
+The aim of this work to analyze and model credit card transaction to detect fraudulent activities. The dataset has  various information about various transactions which includes transaction amount, time and other variables. We began by importing the dataset into R, looked for the missing values, remove uneccessary column and  scale the amount for a better model performance. We therefore proceeded to check for imbalance in the dataset, where possibilities of fraudulent transaction might occur and compare the legitimate one by downsampling the training data nd create more balanced dataset. Afterwards, we apply logistics regression models to further do the analysis and cross validation to find the optimal hyperparameter for the model. During the project, questions 1 anbd 2 were answered by Donatus and question 3 and 4 by Dongo and question 5 by Kyle. 
+
+\section{Data Preparation}
+
+```{r, message=F, warning=F}
+data <- read.csv("C:/Users/kylem/Desktop/Fall 2023/MATH4310/Project 3/creditcard.csv", check.names =F)
+dim(data)  #dimension the data frame
+head(data)
+data
+vnames <- colnames(data)
+n <- nrow(data)
+out <- NULL
+for (j in 1:ncol(data)){
+vname <- colnames(data)[j]
+x <- as.vector(data[,j])
+n1 <- sum(is.na(x), na.rm=TRUE) 
+n2 <- sum(x=="NA", na.rm=TRUE) 
+n3 <- sum(x==" ", na.rm=TRUE) 
+nmiss <- n1 + n2 + n3
+nmiss <- sum(is.na(x))
+ncomplete <- n-nmiss
+out <- rbind(out, c(col.num=j, v.name=vname, mode=mode(x), n.unique=length(unique(x)),
+                      ncom=ncomplete, nmiss= nmiss, miss.prop=nmiss/n))
+}
+out <- as.data.frame(out)
+row.names(out) <- NULL
+out
+
+colMeans(is.na(data))
+
+##No Missing value in the dataset
+##Remove The Time Column since it's not important feature
+##Scale the Amount feature in the dataset, in other to bring the values in the feature column closer to each other
+#library(naniar)
+#vis_miss(data)
+#gg_miss_var(data)
+
+###Scale the Amount Feature
+data$Amount <- scale(data$Amount)
+data$Amount
+
+##2. The DataSet is an Imbalance Dataset with:
+#No Case of Fraud on credit card Transaction (0):284315 i.e 99.8% of the response variable(Class) 
+#belongs to this class, cases of Fraud (1):  492 i.e 1.72e-3 of the response variable(Class) belongs to this class
+
+#Balance Check
+table(data$Class)
+#Proportion
+prop.table(table(data$Class))
+barplot(prop.table((table(data$Class))))
+
+```
+
+\section{Data Partition}
+Partition the Dataset in to Training and Test Set with a ratio of 2:1. Since our Dataset is an imbalance one we need to downsize the Training Dataset to account for any convergence or Time-Complexity issues in our model. After Downsampling we have a balanced Data Set that can be used for our Model Training i.e we have equal proportion of both Classess in the Response Variable(Class). For Down Sampling now we have no case of fraud on credit card transaction (0):326 i.e 50% of the response variable(Class) belongs to this class and cases of Fraud (1):  326 i.e 50% of the response variable(Class) belongs to this class.
+
+```{r, message=F, warning=F}
+set.seed(123)
+n <- nrow(data)
+split_data <- sample(x=1:2, size = n, replace=TRUE, prob=c(0.67, 0.33))
+train <- data[split_data == 1, ]
+test <- data[split_data == 2, ]
+y.train <- train$Class
+yobs <- test$Class
+
+install.packages("ggplot2")
+install.packages("caret")
+install.packages("lattice")
+ 
+library(caret)
+down_train_data <- downSample(x = train[, -30], y = factor(y.train)) # -30 means remove target variable
+yy.train<- down_train_data$Class
+table(down_train_data$Class)
+
+length(which(down_train_data$Class==0))
+length(which(down_train_data$Class==1))
+prop.table(table(down_train_data$Class))
+barplot(prop.table((table(down_train_data$Class))))
+
+
+#3 DAta Partition
+#install.packages("glmnet")
+library(glmnet)
+#install.packages("matric")
+
+#install.packages("caret")
+library(caret)
+
+#lets split the data into training and test data
+set.seed(123)
+splitIndex <- createDataPartition(data$Class, p = 0.67, list = FALSE)
+#Training dat
+D1 <- data[splitIndex, ]
+
+#Test Data
+D2 <- data[-splitIndex, ]
+
+#Setting the response and predictor variables
+x_D1 <- as.matrix(D1[, -ncol(D1)])
+
+y_D1 <- D1[, ncol(D1)]
+
+x_D2 <- as.matrix(D2[, -ncol(D2)])
+
+```
+
+\section{Modeling}
+```{r,message=F,warning=F}
+
+#Build a Logistic Regression
+#Comment:
+#Using our Down-sampled Training set to Build Our Model
+#Using Cross Validation to find the best lambda for our model when alpha = 0 and 1
+#a.# Fitting the regularized logistic regression model
+#install.packages("glmnet")
+library(glmnet)
+cv_fit <- cv.glmnet(x_D1, y_D1, family = "binomial", alpha = 1)
+summary(cv_fit)
+#Using Cross Validation to find the best lambda for our model when alpha = 1 
+CV_lasso <- cv.glmnet(x=X, y=yy.train, family="binomial", alpha = 1, 
+                      nlambda = 200)
+#Plot the Cross Validation of lasso
+plot(CV_lasso,  col="blue", main="CV plot for Lasso" )
+par(new=TRUE)
+plot(CV_Ridge,  col="Green", main="CV plot for Lasso"  )
+
+#Reporting the best tuning parameter
+best_lambda <- cv_fit$lambda.min
+#The best tuning parameter is
+
+#B Printing the coefficients of the model
+coefficients <- coef(cv_fit, s = "lambda.min")
+print(coefficients)
+
+#C Predict the test data using your best logistic model
+predictions <- predict(cv_fit, newx = x_D2, s = "lambda.min", type = "response")
+```
+
+\section{Evaluation}
+
+```{r, message=F, warning=F}
+# Finding the Mean Square of Errors
+Mean_Sq_Error <- mean((yobs-predictions)^2)
+Mean_Sq_Error
+
+# Calculating the miss classification rate of the model
+predicted1 <- ifelse(predictions >= 0.5, 1, 0)
+
+(miss_rate <- mean(yobs != predicted1))
+
+predictions<-predictions[, 1]
+
+#Plotting ROC curve 
+library(cvAUC)
+
+AUC <- ci.cvAUC(predictions = predictions, labels = yobs, folds=1:NROW(test), confidence = 0.95)
+AUC
+(auc.ci <- round(AUC$ci, digits = 3))
+
+library(verification)
+model_glm <- verify(obs = yobs, pred = predictions)
+roc.plot(model_glm, plot.thres=NULL)
+text(x=0.7, y=0.2, paste("Area under ROC = ", round(AUC$cvAUC, digits = 3), "with 95% CI (",
+                         auc.ci[1], ")", auc.ci[2], ").", sep = " "), col="green", cex =1.2)
+
+#confusion matrix
+library(caret)
+library(e1071)
+confusion_matrix( as.factor(predicted1),as.factor(yobs), positive = "1")
+
+
+precision(as.factor(yobs),as.factor(predicted1))
+recall(as.factor(yobs), as.factor(predicted1))
+
+#install.packages("precrec")
+library(precrec)
+precision_recall <- evalmod(scores = predictions, labels = yobs)
+precision_recall
+library(ggplot2)
+autoplot(precision_recall)
+
+
+```
+
+
+\section{Conclusion}
+We did a robust analysis by building a model to identify fraudulent credit card transaction. We handled the imbalances in the dataset, used regularized logistic regression. we pick the choice of lasso regularization techniques to perform features selection. We further did then evaluation of  the model performances on the dataset, putting into consideration the accuracy, precision and recall. In  nutshell, this work contributed the to the ongoing effort to develop effective
+and efficient methods for detecting fraudulent activities in credit card transactions.
